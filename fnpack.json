@@ -42,16 +42,18 @@
         "1.0.2": {
           "packages": {
             "x86": {
-              "sha256": "9ed5b437d22409f8471126163a8f327b11a86967565b6ad4614b883650446e1d",
-              "size": 3767647,
+              "sha256": "5bf462786992d85d3500ccc66a20d8588ca70f5b3a9edce128956189c36aa3e0",
+              "size": 3777881,
               "download_url": "https://github.com/wabisabi926/dynv6/releases/download/v1.0.2/dynv6_1.0.2_x86.fpk"
             },
             "arm": {
-              "sha256": "6a722afa673e7e4a9c7aa5247b1b73fb40a0c01983e407830e0b393e007493f7",
-              "size": 3426234,
+              "sha256": "7b88e0698e3bf8b4a537a44d92cc8ccbe5eff3ccf10c89b3ed4afb0bbefc9690",
+              "size": 3437283,
               "download_url": "https://github.com/wabisabi926/dynv6/releases/download/v1.0.2/dynv6_1.0.2_arm.fpk"
             }
-          }
+          },
+          "changelog": "**H-01 修复**：移除对网关注入头 `X-Trim-Username` / `X-Trim-Isadmin` 的权限信任。服务模式（Docker / 飞牛网关 / 反向代理）统一要求本地管理员会话（PBKDF2-SHA256），网关身份仅作界面展示，伪造请求头不再能获取管理员权限。",
+          "updated_at": "2026-12-17T05:31:21+00:00"
         }
       }
     }
