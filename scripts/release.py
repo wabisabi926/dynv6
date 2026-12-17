@@ -11,7 +11,7 @@
   3. 在 fnpack.json 中创建/更新该版本节点（changelog 取日志首条要点）；
   4. 提交前扫描仓库，阻止配置里的真实 Token / 密码 / 私钥 / 证书文件混入；
   5. 调用 build.py 生成飞牛 fpk（x86/arm）与 Windows exe，并收集 Linux 独立二进制；
-  6. 逐个校验 fpk 内容白名单（只允许程序、UI、安装脚本与图标）；
+  6. 逐个校验 fpk 内容白名单（只允许程序、UI、安装脚本、图标与 META-INF 签名元数据）；
   7. 生成 dist/SHA256SUMS.txt 与 build/release_notes.md（中文 GitHub Release 说明）。
 """
 import argparse
@@ -37,6 +37,13 @@ VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.\-]+)?$")
 FPK_TOP_ALLOWED = re.compile(
     r"^(?:manifest|app\.tgz|ICON\.PNG|ICON_256\.PNG|(?:cmd|config|wizard)(?:/.*)?)$"
 )
+# fnpack 用开发者证书签名后写入的元数据：属于正式包必需内容，不算多余/禁止文件
+FPK_SIGNATURE_FILES = {
+    "META-INF",  # 部分 fnpack 版本会写入目录项
+    "META-INF/signature.json",
+    "META-INF/checksums.json",
+    "META-INF/developer.crt",
+}
 # app.tgz 内只允许程序本体与 Web UI
 APP_ALLOWED = re.compile(r"^(?:bin/dynv6|ui(?:/.*)?)$")
 # 任何层级出现这些内容都直接判定失败（本地配置、管理员密码、证书私钥、日志）
@@ -216,6 +223,8 @@ def check_fpk(path, version, arch):
     problems = []
     with tarfile.open(path, "r:gz") as tar:
         for name in tar.getnames():
+            if name in FPK_SIGNATURE_FILES:
+                continue
             if not FPK_TOP_ALLOWED.match(name):
                 problems.append("顶层多余文件: " + name)
             if FORBIDDEN_MEMBER.search(name):
