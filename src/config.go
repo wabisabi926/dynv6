@@ -86,9 +86,13 @@ type Paths struct {
 	// 除健康检查与登录相关接口外都必须先登录管理员账号。
 	Listen string
 	// FnOS 表示飞牛环境（TRIM_APPDEST 非空）；FnOSPort 为飞牛 service_port（默认 8092）。
-	// 飞牛默认只监听 IPv4（0.0.0.0:FnOSPort，不监听 IPv6），仅当配置 expose_ipv6=true 时才额外监听 IPv6。
+	// 飞牛兜底端口模式默认只监听 IPv4（0.0.0.0:FnOSPort，不监听 IPv6），仅当配置 expose_ipv6=true 时才额外监听 IPv6。
 	FnOS     bool
 	FnOSPort string
+	// Gateway 表示飞牛统一网关模式：只监听 Unix Socket（Socket），不监听任何 TCP 端口；
+	// 请求由飞牛网关校验 NAS 登录后转发，路径带 GatewayPrefix（默认 /app/dynv6）。
+	Gateway       bool
+	GatewayPrefix string
 }
 
 // 内置探测源固定写在代码里，不接受用户自定义 URL，彻底消除 SSRF 面。

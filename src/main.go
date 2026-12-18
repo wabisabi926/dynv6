@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-var Version = "1.0.3"
+var Version = "1.1.0"
 
 func detectPaths() Paths {
 	cwd, _ := os.Getwd()
@@ -53,51 +53,97 @@ func detectPaths() Paths {
 	if len(shares) > 0 {
 		share = shares[0]
 	}
-	// 飞牛（TRIM_APPDEST 非空）与 faststrm 等第三方应用一致：manifest 声明 service_port=8092，
-	// 应用监听端口，由飞牛网关 / 桌面访问，不使用 Unix Socket。
-	// 飞牛默认只监听 IPv4 通配 0.0.0.0:8092（用 tcp4，不监听任何 IPv6，包括公网 IPv6）；
-	// 用户在设置中显式开启 expose_ipv6 后才额外监听 IPv6，见 App.listenSpec。
+	// 飞牛统一网关（默认）：启动脚本注入 DYNV6_GATEWAY=1 / DYNV6_SOCKET / DYNV6_GATEWAY_PREFIX，
+	// 应用只监听 Unix Socket（${TRIM_APPDEST}/dynv6.sock），不监听任何 TCP 端口；
+	// 飞牛网关校验 NAS 登录后把 /app/dynv6/* 请求转发进来。
+	// 兜底：未注入网关变量但 TRIM_APPDEST 非空时，沿用 IPv4 端口模式（只监听 IPv4，见 listenSpec）。
 	// Windows/Linux 独立运行默认 8092，由一次性本地令牌保护。
 	// Docker / 反向代理部署用 DYNV6_LISTEN（如 0.0.0.0:8092）或 DYNV6_DOCKER=1 开启服务模式，
 	// 此时不启用本地令牌，必须使用管理员账号登录。
 	fnos := os.Getenv("TRIM_APPDEST") != ""
+	gatewaySocket := firstNonEmptyEnv("DYNV6_GATEWAY_SOCKET", "FNNAS_GATEWAY_SOCKET", "TRIM_GATEWAY_SOCKET")
+	gatewayPrefix := firstNonEmptyEnv("DYNV6_GATEWAY_PREFIX", "FNNAS_GATEWAY_PREFIX", "TRIM_GATEWAY_PREFIX")
+	gateway := gatewaySocket != "" || strings.TrimSpace(os.Getenv("DYNV6_GATEWAY")) == "1"
 	fnosPort := ""
-	listen := strings.TrimSpace(os.Getenv("DYNV6_LISTEN"))
-	if listen == "" && strings.EqualFold(strings.TrimSpace(os.Getenv("DYNV6_DOCKER")), "1") {
-		listen = "0.0.0.0:8092"
-	}
-	if listen == "" && fnos {
-		fnosPort = strings.TrimSpace(os.Getenv("DYNV6_PORT"))
-		if fnosPort == "" {
-			fnosPort = "8092"
+	listen := ""
+	devPort := ""
+	if gateway {
+		if gatewaySocket == "" {
+			gatewaySocket = filepath.Join(dest, "dynv6.sock")
 		}
-		listen = "0.0.0.0:" + fnosPort
+		gatewayPrefix = normalizeGatewayPrefix(gatewayPrefix)
+		if gatewayPrefix == "" {
+			gatewayPrefix = "/app/dynv6"
+		}
+	} else {
+		listen = strings.TrimSpace(os.Getenv("DYNV6_LISTEN"))
+		if listen == "" && strings.EqualFold(strings.TrimSpace(os.Getenv("DYNV6_DOCKER")), "1") {
+			listen = "0.0.0.0:8092"
+		}
+		if listen == "" && fnos {
+			fnosPort = strings.TrimSpace(os.Getenv("DYNV6_PORT"))
+			if fnosPort == "" {
+				fnosPort = "8092"
+			}
+			listen = "0.0.0.0:" + fnosPort
+		}
+		devPort = strings.TrimSpace(os.Getenv("DYNV6_DEV_PORT"))
+		if devPort == "" && listen == "" {
+			devPort = "8092"
+		}
+		if listen != "" {
+			// 服务模式优先：避免同时设置 DYNV6_DEV_PORT 时误启用本地令牌
+			devPort = ""
+		}
 	}
-	devPort := strings.TrimSpace(os.Getenv("DYNV6_DEV_PORT"))
-	if devPort == "" && listen == "" {
-		devPort = "8092"
-	}
-	if listen != "" {
-		// 服务模式优先：避免同时设置 DYNV6_DEV_PORT 时误启用本地令牌
-		devPort = ""
+	socket := envOr("DYNV6_SOCKET", filepath.Join(dest, "dynv6.sock"))
+	if gateway {
+		socket = gatewaySocket
 	}
 	return Paths{
-		Dest:       dest,
-		Etc:        etc,
-		Var:        varDir,
-		Share:      share,
-		Shares:     shares,
-		Accessible: accessible,
-		Config:     filepath.Join(etc, "config.json"),
-		State:      filepath.Join(varDir, "state.json"),
-		AuthFile:   filepath.Join(varDir, "admin.json"),
-		Socket:     envOr("DYNV6_SOCKET", filepath.Join(dest, "dynv6.sock")),
-		TokenFile:  filepath.Join(varDir, "local-token"),
-		DevPort:    devPort,
-		Listen:     listen,
-		FnOS:       fnos,
-		FnOSPort:   fnosPort,
+		Dest:          dest,
+		Etc:           etc,
+		Var:           varDir,
+		Share:         share,
+		Shares:        shares,
+		Accessible:    accessible,
+		Config:        filepath.Join(etc, "config.json"),
+		State:         filepath.Join(varDir, "state.json"),
+		AuthFile:      filepath.Join(varDir, "admin.json"),
+		Socket:        socket,
+		TokenFile:     filepath.Join(varDir, "local-token"),
+		DevPort:       devPort,
+		Listen:        listen,
+		FnOS:          fnos,
+		FnOSPort:      fnosPort,
+		Gateway:       gateway,
+		GatewayPrefix: gatewayPrefix,
 	}
+}
+
+func firstNonEmptyEnv(keys ...string) string {
+	for _, k := range keys {
+		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// normalizeGatewayPrefix 规范网关前缀：以 / 开头、去掉末尾 /；空值或 "/" 返回空串。
+func normalizeGatewayPrefix(raw string) string {
+	p := strings.TrimSpace(raw)
+	if p == "" {
+		return ""
+	}
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	p = strings.TrimRight(p, "/")
+	if p == "" {
+		return ""
+	}
+	return p
 }
 
 func socketMode() os.FileMode {
@@ -177,7 +223,12 @@ func (a *App) listen() (net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	_ = os.Chmod(a.paths.Socket, socketMode())
+	mode := socketMode()
+	// 统一网关模式下网关进程可能不是应用用户，默认放宽到 0660（仍由 SO_PEERCRED 允许列表校验对端身份）
+	if a.paths.Gateway && strings.TrimSpace(os.Getenv("DYNV6_SOCKET_MODE")) == "" {
+		mode = 0660
+	}
+	_ = os.Chmod(a.paths.Socket, mode)
 	if err := applySocketGroup(a.paths.Socket); err != nil {
 		a.log("设置 Socket 属组失败: %v", err)
 	} else if g := strings.TrimSpace(os.Getenv("DYNV6_SOCKET_GROUP")); g != "" {
@@ -221,8 +272,8 @@ func secureEqual(a, b string) bool {
 }
 
 // initSetupToken 服务模式（TCP 监听）首次启动生成一次性初始化令牌，防止
-// 未初始化实例被同网段其他人抢先创建管理员账号。本地回环与 Unix Socket 模式
-// 已由一次性本地令牌 / SO_PEERCRED 保护，不需要这一步。
+// 未初始化实例被同网段其他人抢先创建管理员账号。本地回环、本机 Unix Socket 与
+// 飞牛统一网关（网关已校验 NAS 登录且仅允许受信 peer 连接）不需要这一步。
 func (a *App) initSetupToken() {
 	if a.paths.Listen == "" || a.hasAdmin() || a.authBroken {
 		return
@@ -435,10 +486,16 @@ func main() {
 				return
 			}
 		}
-		a.log("监听失败（%s）: %v；如果提示端口被占用，请停止占用该端口的进程或改用 DYNV6_LISTEN 指定其他地址", p.Listen, err)
+		if p.Gateway {
+			a.log("监听失败（统一网关 Socket %s）: %v；请确认应用目录可写、旧 Socket 已清理", p.Socket, err)
+		} else {
+			a.log("监听失败（%s）: %v；如果提示端口被占用，请停止占用该端口的进程或改用 DYNV6_LISTEN 指定其他地址", p.Listen, err)
+		}
 		os.Exit(1)
 	}
-	if p.Listen != "" {
+	if p.Gateway {
+		a.log("飞牛模式：统一网关（Unix Socket=%s，前缀=%s），不监听任何 TCP 端口", p.Socket, p.GatewayPrefix)
+	} else if p.Listen != "" {
 		if p.FnOS {
 			if a.exposeIPv6() {
 				a.log("飞牛模式：监听 %s（已在设置中开启公网 IPv6 访问，IPv4 + IPv6；明文 HTTP，请确保有防火墙或 HTTPS 反向代理保护）", ln.Addr())
@@ -513,18 +570,33 @@ func writeErr(w http.ResponseWriter, code int, msg string) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": msg})
 }
 
-// isAdminQuiet 判断管理员权限。服务模式（TCP 监听）只认本地管理员会话：
+// isAdminQuiet 判断管理员权限。服务模式（TCP 监听 / 飞牛统一网关）只认本地管理员会话：
 // 网关注入的 X-Trim-* 头仅用于展示用户名，绝不能作为权限依据（H-01）。
-// Unix Socket 模式由 SO_PEERCRED 限定连接进程，本地调试模式仅绑定回环。
+// 本机 Unix Socket 模式（非统一网关）由 SO_PEERCRED 限定连接进程，本地调试模式仅绑定回环。
 func (a *App) isAdminQuiet(r *http.Request) bool {
-	// Unix Socket 模式由 SO_PEERCRED 限定连接进程（paths.Socket 非空才算该模式）
-	if a.paths.Listen == "" && a.paths.DevPort == "" && a.paths.Socket != "" {
+	// 本机 Unix Socket 模式由 SO_PEERCRED 限定连接进程（paths.Socket 非空才算该模式）。
+	// 统一网关模式例外：网关是共享代理进程，不能把 Socket 连接方直接当管理员。
+	if a.paths.Listen == "" && a.paths.DevPort == "" && a.paths.Socket != "" && !a.paths.Gateway {
 		return true
 	}
 	if a.paths.DevPort != "" && !a.localAuth {
 		return true
 	}
 	return a.sessionValid(r)
+}
+
+// listenMode 返回当前访问模式，供状态接口与界面展示使用。
+func (a *App) listenMode() string {
+	if a.paths.Gateway {
+		return "gateway"
+	}
+	if a.paths.Listen != "" {
+		return "port"
+	}
+	if a.paths.DevPort != "" {
+		return "local"
+	}
+	return "socket"
 }
 
 func (a *App) isAdmin(r *http.Request) bool {
@@ -556,15 +628,20 @@ func (a *App) handler() http.Handler {
 			return
 		}
 		path := r.URL.Path
-		if strings.HasPrefix(path, "/app/dynv6") {
-			path = strings.TrimPrefix(path, "/app/dynv6")
+		// 飞牛统一网关会保留 /app/dynv6 前缀转发；按边界匹配剥离，避免误伤 /app/dynv6xxx。
+		prefix := a.paths.GatewayPrefix
+		if prefix == "" {
+			prefix = "/app/dynv6"
+		}
+		if path == prefix || strings.HasPrefix(path, prefix+"/") {
+			path = strings.TrimPrefix(path, prefix)
 		}
 		if path == "" {
 			path = "/"
 		}
 		// 服务模式（Docker / 飞牛网关 / 反向代理）必须持有本地管理员会话；
 		// 网关注入的身份头不作为凭据，避免任何能直连端口的客户端伪造管理员。
-		if a.paths.Listen != "" && strings.HasPrefix(path, "/api/") && !publicAPI(path) {
+		if (a.paths.Listen != "" || a.paths.Gateway) && strings.HasPrefix(path, "/api/") && !publicAPI(path) {
 			if !a.sessionValid(r) {
 				writeErr(w, http.StatusUnauthorized, "请先登录管理员账号")
 				return
@@ -677,6 +754,7 @@ func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 			"admin":         false,
 			"auth_required": authRequired,
 			"gateway":       auth.Gateway,
+			"listen_mode":   a.listenMode(),
 			"username":      auth.Username,
 			"configured":    c.Domain != "" && c.Token != "",
 			"env":           runtimeEnv(),
@@ -696,6 +774,7 @@ func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"demo":             a.demo,
 		"admin":            true,
 		"gateway":          auth.Gateway,
+		"listen_mode":      a.listenMode(),
 		"username":         auth.Username,
 		"configured":       c.Domain != "" && c.Token != "",
 		"env":              runtimeEnv(),

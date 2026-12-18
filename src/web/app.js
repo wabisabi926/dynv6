@@ -481,7 +481,7 @@ async function refreshAll() {
   } else if (!r.configured) {
     notice.textContent = '尚未完成配置：请到「设置」填写域名与 dynv6 HTTP Token。';
     notice.classList.remove('hidden');
-  } else if (r.options && r.options.expose_ipv6) {
+  } else if (r.options && r.options.expose_ipv6 && r.listen_mode !== 'gateway') {
     notice.textContent = '已开启公网 IPv6 访问：8092 以明文 HTTP 监听 IPv6 所有网卡，请确保有防火墙或 HTTPS 反向代理保护；不需要时请到「设置 → 网络访问」关闭。';
     notice.classList.remove('hidden');
   } else if (r.options && r.options.ca === 'letsencrypt_test') {
@@ -492,7 +492,7 @@ async function refreshAll() {
   }
   envName = r.env || '';
   const exposeBox = document.getElementById('expose-box');
-  if (exposeBox) exposeBox.classList.toggle('hidden', envName !== 'fnOS');
+  if (exposeBox) exposeBox.classList.toggle('hidden', !(envName === 'fnOS' && r.listen_mode !== 'gateway'));
   const ENV = { fnOS: '飞牛 fnOS', windows: 'Windows', docker: 'Docker', generic: '通用 Linux' };
   document.getElementById('env-pill').textContent = ENV[envName] || envName || '未知环境';
   document.getElementById('s-config').textContent = r.configured ? '已配置' : '待配置';

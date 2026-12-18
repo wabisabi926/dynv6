@@ -180,7 +180,7 @@
 
       <h2>部署形态与监听</h2>
       <ul>
-        <li><b>飞牛 fnOS</b>：默认只监听 IPv4 <code>0.0.0.0:8092</code>，<b>不监听 IPv6（含公网 IPv6）</b>，飞牛桌面与局域网 IPv4 可正常访问，无需端口映射。如确有需要，可在「设置 → 网络访问」显式开启公网 IPv6 访问（监听 IPv6 所有网卡，明文 HTTP，请自行确保防火墙或 HTTPS 反向代理）。网关注入的身份仅用于界面显示，权限以本地管理员会话为准。</li>
+        <li><b>飞牛 fnOS</b>：通过飞牛统一网关访问（入口 <code>/app/dynv6</code>，Unix Socket 通信），<b>不监听任何 TCP 端口</b>，无需端口映射，也不存在公网 IPv6 暴露面。网关负责校验 NAS 登录，网关注入的身份仅用于界面显示，权限仍以本地管理员会话为准。</li>
         <li><b>Windows / 通用 Linux</b>：默认绑定 <code>127.0.0.1:8092</code>，由一次性访问令牌（local token）+ Host 校验保护，请从托盘进入界面。</li>
         <li><b>Docker</b>：容器监听 <code>0.0.0.0:8092</code>，compose 仅映射到宿主机回环；以固定 UID 10001 非 root 运行，宿主机挂载目录需 <code>chown 10001:10001</code>。公网部署必须置于 HTTPS 反向代理之后。</li>
       </ul>
@@ -215,7 +215,7 @@
       <h2>管理员账号</h2>
       <p>所有部署形态首次进入需创建管理员账号；口令以 PBKDF2-SHA256（120,000 迭代）加盐存储，会话有效期 7 天。</p>
       <ul>
-        <li>初始化令牌仅对「绕过网关的直连」来源强制：飞牛桌面图标经统一网关访问（回环来源）免令牌，直接创建账号；浏览器直接访问 NAS 的 IP:8092、Tailscale 等组网地址直连、以及 Docker 端口映射直连，均视为不可信来源、需要令牌（Docker 用 <code>docker logs dynv6 | grep 初始化令牌</code> 获取）。令牌在初始化成功后自动销毁。</li>
+        <li>初始化令牌仅对「绕过网关的直连」来源强制：飞牛统一网关入口（<code>/app/dynv6</code>）已由网关校验 NAS 登录，首次初始化免令牌，直接创建账号；Docker 端口映射直连、反向代理直连等来源仍需要令牌（Docker 用 <code>docker logs dynv6 | grep 初始化令牌</code> 获取）。令牌在初始化成功后自动销毁。</li>
         <li>忘记口令：停止应用、删除数据目录 <code>admin.json</code> 后重启重新初始化；文件损坏时应用 fail-closed，锁定初始化以防接管。</li>
         <li>修改口令后全部会话立即失效。</li>
       </ul>
@@ -232,7 +232,7 @@
       <label>用户名<input id="setup-username" value="admin" autocomplete="username" maxlength="32"></label>
       <label>密码<input id="setup-password" type="password" autocomplete="new-password" placeholder="至少 8 位"></label>
       <label>确认密码<input id="setup-confirm" type="password" autocomplete="new-password" placeholder="再次输入密码"></label>
-      <label id="setup-token-row" class="hidden">初始化令牌<input id="setup-token" autocomplete="off" placeholder="见启动日志 / setup-token 文件"><small class="field-hint">仅绕过网关直连时需要（浏览器访问 NAS IP、Tailscale 组网地址、Docker 端口映射）；经飞牛桌面图标进入免令牌。令牌见启动日志 / setup-token 文件，初始化后自动删除。</small></label>
+      <label id="setup-token-row" class="hidden">初始化令牌<input id="setup-token" autocomplete="off" placeholder="见启动日志 / setup-token 文件"><small class="field-hint">仅绕过网关直连时需要（Docker 端口映射、反向代理直连）；经飞牛统一网关（/app/dynv6）进入免令牌。令牌见启动日志 / setup-token 文件，初始化后自动删除。</small></label>
       <button class="btn primary" type="submit">创建管理员并进入</button>
       <p class="hint">首次启动需要创建管理员账号；完成后请妥善保存密码。</p>
     </form>
