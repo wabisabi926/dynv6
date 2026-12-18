@@ -328,16 +328,26 @@ def platform_label(name):
 
 
 def trim_changelog(text):
-    """只保留更新条目，去掉「安全」小节及其后的内容。"""
+    """只保留更新条目，跳过「安全」小节（不截断其后的小节）。"""
     out = []
+    skipping = False
     for line in text.splitlines():
         s = line.strip()
-        if re.match(r"^#{1,3}\s*安全", s):
-            break
-        if not out and re.match(r"^#{1,3}\s*[\d.]", s):
+        m = re.match(r"^#{1,6}\s*(.*)$", s)
+        if m:
+            title = m.group(1).strip()
+            if re.match(r"^安全", title):
+                skipping = True
+                continue
+            skipping = False
+            if not out and re.match(r"^[\d.]", title):
+                continue
+        if skipping:
             continue
         out.append(line)
-    return "\n".join(out).strip()
+    result = "\n".join(out).strip()
+    # 整篇只有安全小节时保留完整内容，避免发布说明为空
+    return result or text.strip()
 
 
 def render_notes(version, tag, changelog, artifacts):
