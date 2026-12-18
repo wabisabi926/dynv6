@@ -72,8 +72,20 @@
           "updated_at": "2026-12-18T04:43:27+00:00"
         },
         "1.1.0": {
-          "changelog": "飞牛版本改用统一网关 Unix Socket（入口 /app/dynv6），不监听任何 TCP 端口，彻底消除 8092 端口与公网 IPv6 暴露面；网关校验 NAS 登录，应用继续要求本地管理员会话；非飞牛形态与兜底端口模式保持不变。",
-          "packages": {}
+          "changelog": "**飞牛版本改用统一网关 Unix Socket**：桌面入口改为 `/app/dynv6`，应用只监听 `${TRIM_APPDEST}/dynv6.sock`，**不监听任何 TCP 端口**（IPv4 / IPv6 均无），彻底消除 8092 端口与公网 IPv6 暴露面，也不再需要 IPv6 访问开关。",
+          "packages": {
+            "x86": {
+              "sha256": "0feb84ae12fe33bf316cafac220884c1977b32eecde8ee95551f1437811770b8",
+              "size": 3787917,
+              "download_url": "https://github.com/wabisabi926/dynv6/releases/download/v1.1.0/dynv6_1.1.0_x86.fpk"
+            },
+            "arm": {
+              "sha256": "a5e5e0a19723b8045959ec306f50e957f1c4bb910bb85db1500b451d3d2e5a19",
+              "size": 3445203,
+              "download_url": "https://github.com/wabisabi926/dynv6/releases/download/v1.1.0/dynv6_1.1.0_arm.fpk"
+            }
+          },
+          "updated_at": "2026-12-18T07:49:18+00:00"
         }
       }
     }
