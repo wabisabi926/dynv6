@@ -56,8 +56,20 @@
           "updated_at": "2026-12-17T05:31:21+00:00"
         },
         "1.0.3": {
-          "changelog": "飞牛版本默认只监听 IPv4 0.0.0.0:8092（tcp4），不监听任何 IPv6（含公网 IPv6）；新增「允许公网 IPv6 访问」开关（默认关闭，开启前明确提示风险，保存后即时生效）。",
-          "packages": {}
+          "changelog": "**8092 监听安全整改**：飞牛版本默认只监听 IPv4 通配 `0.0.0.0:8092`（`tcp4`），**不监听任何 IPv6（含公网 IPv6）**；飞牛桌面与局域网 IPv4 可正常访问，公网无法通过 IPv6 直连 8092。",
+          "packages": {
+            "x86": {
+              "sha256": "be74fe1c937ac972dca9815f59e7d42c2e4ab560f4b743dc77be2cd94fbcfd17",
+              "size": 3785028,
+              "download_url": "https://github.com/wabisabi926/dynv6/releases/download/v1.0.3/dynv6_1.0.3_x86.fpk"
+            },
+            "arm": {
+              "sha256": "84b9d2fb741208771cdcdebf21ed792bb6c662f1e9edc9168628d0cadfe64304",
+              "size": 3442306,
+              "download_url": "https://github.com/wabisabi926/dynv6/releases/download/v1.0.3/dynv6_1.0.3_arm.fpk"
+            }
+          },
+          "updated_at": "2026-12-18T04:43:27+00:00"
         }
       }
     }
