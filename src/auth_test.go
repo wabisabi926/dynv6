@@ -138,19 +138,25 @@ func TestListenTakesPrecedenceOverDevPort(t *testing.T) {
 	}
 }
 
-// 飞牛环境使用官方 service_port 端口模式，与 faststrm 一致，不再走 Unix Socket。
+// 飞牛环境使用官方 service_port 端口模式：默认只监听 IPv4 通配 0.0.0.0:8092，
+// 不监听 IPv6（含公网 IPv6），由飞牛桌面 / 网关通过局域网 IPv4 访问。
 func TestFnosUsesServicePort(t *testing.T) {
 	t.Setenv("DYNV6_LISTEN", "")
 	t.Setenv("DYNV6_DEV_PORT", "")
 	t.Setenv("DYNV6_DOCKER", "")
+	t.Setenv("DYNV6_PORT", "")
 	t.Setenv("TRIM_APPDEST", t.TempDir())
 	p := detectPaths()
 	if p.Listen != "0.0.0.0:8092" || p.DevPort != "" {
-		t.Fatalf("飞牛应使用 8092 端口模式，得到 Listen=%q DevPort=%q", p.Listen, p.DevPort)
+		t.Fatalf("飞牛应默认监听 0.0.0.0:8092（IPv4），得到 Listen=%q DevPort=%q", p.Listen, p.DevPort)
+	}
+	if !p.FnOS || p.FnOSPort != "8092" {
+		t.Fatalf("飞牛端口信息不正确：FnOS=%v FnOSPort=%q", p.FnOS, p.FnOSPort)
 	}
 	t.Setenv("DYNV6_PORT", "18092")
-	if p := detectPaths(); p.Listen != "0.0.0.0:18092" {
-		t.Fatalf("DYNV6_PORT 应覆盖飞牛端口，得到 %q", p.Listen)
+	p = detectPaths()
+	if p.Listen != "0.0.0.0:18092" || p.FnOSPort != "18092" {
+		t.Fatalf("DYNV6_PORT 应覆盖飞牛端口，得到 Listen=%q FnOSPort=%q", p.Listen, p.FnOSPort)
 	}
 }
 

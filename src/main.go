@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-var Version = "1.0.2"
+var Version = "1.0.3"
 
 func detectPaths() Paths {
 	cwd, _ := os.Getwd()
@@ -54,16 +54,20 @@ func detectPaths() Paths {
 		share = shares[0]
 	}
 	// 飞牛（TRIM_APPDEST 非空）与 faststrm 等第三方应用一致：manifest 声明 service_port=8092，
-	// 应用监听端口，由飞牛网关反向代理，不使用 Unix Socket。
+	// 应用监听端口，由飞牛网关 / 桌面访问，不使用 Unix Socket。
+	// 飞牛默认只监听 IPv4 通配 0.0.0.0:8092（用 tcp4，不监听任何 IPv6，包括公网 IPv6）；
+	// 用户在设置中显式开启 expose_ipv6 后才额外监听 IPv6，见 App.listenSpec。
 	// Windows/Linux 独立运行默认 8092，由一次性本地令牌保护。
 	// Docker / 反向代理部署用 DYNV6_LISTEN（如 0.0.0.0:8092）或 DYNV6_DOCKER=1 开启服务模式，
 	// 此时不启用本地令牌，必须使用管理员账号登录。
+	fnos := os.Getenv("TRIM_APPDEST") != ""
+	fnosPort := ""
 	listen := strings.TrimSpace(os.Getenv("DYNV6_LISTEN"))
 	if listen == "" && strings.EqualFold(strings.TrimSpace(os.Getenv("DYNV6_DOCKER")), "1") {
 		listen = "0.0.0.0:8092"
 	}
-	if listen == "" && os.Getenv("TRIM_APPDEST") != "" {
-		fnosPort := strings.TrimSpace(os.Getenv("DYNV6_PORT"))
+	if listen == "" && fnos {
+		fnosPort = strings.TrimSpace(os.Getenv("DYNV6_PORT"))
 		if fnosPort == "" {
 			fnosPort = "8092"
 		}
@@ -91,6 +95,8 @@ func detectPaths() Paths {
 		TokenFile:  filepath.Join(varDir, "local-token"),
 		DevPort:    devPort,
 		Listen:     listen,
+		FnOS:       fnos,
+		FnOSPort:   fnosPort,
 	}
 }
 
@@ -106,12 +112,65 @@ func socketMode() os.FileMode {
 	return os.FileMode(v)
 }
 
+// listenSpec 返回实际监听的网络与地址。飞牛模式默认只监听 IPv4 通配地址（tcp4，不监听 IPv6），
+// 局域网 IPv4 与飞牛桌面可正常访问，但公网 IPv6 无法连入；只有用户在设置中显式开启
+// expose_ipv6 后才改用双栈监听（IPv4 + IPv6，含公网 IPv6）。
+func (a *App) listenSpec() (network, addr string) {
+	if a.paths.Listen == "" {
+		return "", ""
+	}
+	if a.paths.FnOS && a.paths.FnOSPort != "" {
+		if a.exposeIPv6() {
+			return "tcp", ":" + a.paths.FnOSPort
+		}
+		return "tcp4", "0.0.0.0:" + a.paths.FnOSPort
+	}
+	return "tcp", a.paths.Listen
+}
+
+func (a *App) exposeIPv6() bool {
+	a.cfgMu.RLock()
+	defer a.cfgMu.RUnlock()
+	return a.cfg.ExposeIPv6
+}
+
+// applyExpose 在用户切换「允许公网 IPv6 访问」后即时切换监听方式，无需重启应用。
+func (a *App) applyExpose() error {
+	if !a.paths.FnOS || a.paths.FnOSPort == "" {
+		return nil
+	}
+	a.listenMu.Lock()
+	sl := a.switchLn
+	a.listenMu.Unlock()
+	if sl == nil {
+		return nil // 尚未开始监听（例如单元测试）
+	}
+	network, addr := a.listenSpec()
+	if err := sl.Swap(network, addr); err != nil {
+		return err
+	}
+	if a.exposeIPv6() {
+		a.log("已按设置开启公网 IPv6 访问：监听 %s（%s，IPv4 + IPv6，明文 HTTP，请确保有防火墙或 HTTPS 反向代理保护）", addr, network)
+	} else {
+		a.log("已按设置关闭公网 IPv6 访问：监听 %s（%s，仅 IPv4，不监听 IPv6）", addr, network)
+	}
+	return nil
+}
+
 func (a *App) listen() (net.Listener, error) {
 	if a.paths.Listen != "" {
-		return net.Listen("tcp", a.paths.Listen)
+		network, addr := a.listenSpec()
+		sl, err := newSwitchListener(network, addr)
+		if err != nil {
+			return nil, err
+		}
+		a.listenMu.Lock()
+		a.switchLn = sl
+		a.listenMu.Unlock()
+		return sl, nil
 	}
 	if a.paths.DevPort != "" {
-		return net.Listen("tcp", "127.0.0.1:"+a.paths.DevPort)
+		return net.Listen("tcp4", "127.0.0.1:"+a.paths.DevPort)
 	}
 	_ = os.Remove(a.paths.Socket)
 	ln, err := net.Listen("unix", a.paths.Socket)
@@ -370,7 +429,7 @@ func main() {
 			a.log("端口 %s 被其他程序占用，请设置 DYNV6_DEV_PORT 或关闭占用程序", p.DevPort)
 			os.Exit(1)
 		}
-		if p.Listen != "" && os.Getenv("TRIM_APPDEST") != "" {
+		if p.Listen != "" && p.FnOS {
 			if _, port, splitErr := net.SplitHostPort(p.Listen); splitErr == nil && existingDynv6(port) {
 				a.log("端口 %s 已有 dynv6 实例在运行，本次不再重复启动", port)
 				return
@@ -380,8 +439,12 @@ func main() {
 		os.Exit(1)
 	}
 	if p.Listen != "" {
-		if os.Getenv("TRIM_APPDEST") != "" {
-			a.log("飞牛模式：监听 %s（由飞牛网关反向代理）", p.Listen)
+		if p.FnOS {
+			if a.exposeIPv6() {
+				a.log("飞牛模式：监听 %s（已在设置中开启公网 IPv6 访问，IPv4 + IPv6；明文 HTTP，请确保有防火墙或 HTTPS 反向代理保护）", ln.Addr())
+			} else {
+				a.log("飞牛模式：监听 %s（仅 IPv4，不监听 IPv6 / 公网 IPv6）", ln.Addr())
+			}
 		} else {
 			a.log("服务模式：监听 %s（Docker / 反向代理），请通过该地址访问并创建或登录管理员账号", p.Listen)
 		}
@@ -659,6 +722,7 @@ func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 			"renew_days":        c.RenewDays,
 			"ca":                c.CA,
 			"allow_test_deploy": c.AllowTestDeploy,
+			"expose_ipv6":       c.ExposeIPv6,
 		},
 	})
 }
@@ -691,6 +755,17 @@ func (a *App) handleConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		after := a.getConfig()
+		if before.ExposeIPv6 != after.ExposeIPv6 {
+			if err := a.applyExpose(); err != nil {
+				// 切换失败时回滚配置，避免下次启动仍按失败地址监听
+				a.cfgMu.Lock()
+				a.cfg.ExposeIPv6 = before.ExposeIPv6
+				_ = a.writeConfigLocked(a.cfg)
+				a.cfgMu.Unlock()
+				writeErr(w, http.StatusBadRequest, "切换监听地址失败："+err.Error())
+				return
+			}
+		}
 		if before.Domain != "" && before.Domain != after.Domain {
 			a.log("域名已从 %s 变更为 %s：现有证书仍属于旧域名，请重新签发证书", before.Domain, after.Domain)
 		}

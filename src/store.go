@@ -73,6 +73,8 @@ type App struct {
 	pathMu       sync.Mutex
 	pathCheck    map[string]bool
 	pathCheckAt  time.Time
+	listenMu     sync.Mutex
+	switchLn     *switchListener
 }
 
 func newApp(p Paths, demo bool) *App {

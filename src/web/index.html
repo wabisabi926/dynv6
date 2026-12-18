@@ -77,6 +77,15 @@
         <p class="hint">测试证书默认只导出到主输出目录，不覆盖生产服务使用的证书。调试完成后请切回正式机构。</p>
       </div>
 
+      <div id="expose-box" class="hidden">
+        <h2>网络访问（安全）</h2>
+        <label class="check"><input type="checkbox" data-k="expose_ipv6" id="expose-ipv6"> 允许公网 IPv6 访问 8092 端口（默认关闭，不推荐开启）</label>
+        <div id="expose-warning" class="notice hidden" style="margin-top:8px">
+          风险提示：开启后 8092 端口将以明文 HTTP 监听 IPv6 所有网卡（包括公网 IPv6），任何能通过 IPv6 访问该端口的设备都可以打开管理界面并尝试登录管理员账号。仅在你明确需要通过 IPv6 地址访问时开启，且请确保已配置防火墙或 HTTPS 反向代理；日常使用请保持关闭，直接通过飞牛桌面图标访问。
+        </div>
+        <p class="hint">关闭（默认）：只监听 IPv4 <code>0.0.0.0:8092</code>，<b>不监听任何 IPv6（含公网 IPv6）</b>，飞牛桌面与局域网 IPv4 正常访问。开启后同时监听 IPv6 所有网卡。开启或关闭保存后立即生效，无需重启应用。</p>
+      </div>
+
       <h2>通知（Telegram） <span id="tg-status" class="pill">未启用</span></h2>
       <div class="grid">
         <label><span class="label-head">Bot Token <span id="tg_bot_token-state" class="field-state">未填写</span></span><div class="secret-row"><input type="password" data-k="tg_bot_token" autocomplete="new-password" placeholder="未设置"><button type="button" id="tg_bot_token-clear" class="btn ghost secret-clear hidden" onclick="clearSecret('tg_bot_token')">清除</button></div><small class="field-hint">@BotFather 创建 bot 后获得。</small></label>
@@ -171,7 +180,7 @@
 
       <h2>部署形态与监听</h2>
       <ul>
-        <li><b>飞牛 fnOS</b>：固定 8092 端口，由统一网关反向代理（reverse proxy），无需端口映射。网关注入的身份仅用于界面显示，权限以本地管理员会话为准。</li>
+        <li><b>飞牛 fnOS</b>：默认只监听 IPv4 <code>0.0.0.0:8092</code>，<b>不监听 IPv6（含公网 IPv6）</b>，飞牛桌面与局域网 IPv4 可正常访问，无需端口映射。如确有需要，可在「设置 → 网络访问」显式开启公网 IPv6 访问（监听 IPv6 所有网卡，明文 HTTP，请自行确保防火墙或 HTTPS 反向代理）。网关注入的身份仅用于界面显示，权限以本地管理员会话为准。</li>
         <li><b>Windows / 通用 Linux</b>：默认绑定 <code>127.0.0.1:8092</code>，由一次性访问令牌（local token）+ Host 校验保护，请从托盘进入界面。</li>
         <li><b>Docker</b>：容器监听 <code>0.0.0.0:8092</code>，compose 仅映射到宿主机回环；以固定 UID 10001 非 root 运行，宿主机挂载目录需 <code>chown 10001:10001</code>。公网部署必须置于 HTTPS 反向代理之后。</li>
       </ul>

@@ -1,6 +1,6 @@
 const BASE = (() => { const b = document.baseURI; return b.endsWith('/') ? b : b + '/'; })();
 const NUM = new Set(['dns_sleep', 'renew_days', 'cert_check_hours', 'ddns_interval_min']);
-const BOOL = new Set(['wildcard', 'auto_renew', 'auto_issue', 'auto_ddns', 'enable_ipv4', 'enable_ipv6', 'ipv6_prefix', 'tg_enabled', 'allow_test_deploy']);
+const BOOL = new Set(['wildcard', 'auto_renew', 'auto_issue', 'auto_ddns', 'enable_ipv4', 'enable_ipv6', 'ipv6_prefix', 'tg_enabled', 'allow_test_deploy', 'expose_ipv6']);
 const PASS = new Set(['token', 'pfx_password', 'p12_password', 'tg_bot_token']);
 const MASK = '**************';
 let cfg = null;
@@ -74,8 +74,16 @@ async function loadConfig() {
     el.value = v == null ? '' : v;
   });
   updateTestDeploy();
+  updateExposeWarning();
   updateTgBadge();
   renderTargets();
+}
+
+function updateExposeWarning() {
+  const box = document.getElementById('expose-warning');
+  const toggle = document.querySelector('input[data-k="expose_ipv6"]');
+  if (!box || !toggle) return;
+  box.classList.toggle('hidden', !toggle.checked);
 }
 
 function updateTestDeploy() {
@@ -157,6 +165,9 @@ async function saveConfig() {
   if (!cfg) { alert('配置尚未加载，请刷新页面后再保存。'); return; }
   const prevDomain = cfg.domain || '';
   const body = collectConfig();
+  if (body.expose_ipv6 && !cfg.expose_ipv6) {
+    if (!confirm('开启「允许公网 IPv6 访问 8092 端口」后，8092 将以明文 HTTP 监听 IPv6 所有网卡（包括公网 IPv6），任何能通过 IPv6 访问该端口的设备都可以尝试登录管理员账号。\n\n请确认已配置防火墙或 HTTPS 反向代理。确定开启？')) return;
+  }
   const r = await api('api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (r.ok) {
     msg('设置已保存并立即生效（密钥不回显，留空表示保持原值）', true);
@@ -470,6 +481,9 @@ async function refreshAll() {
   } else if (!r.configured) {
     notice.textContent = '尚未完成配置：请到「设置」填写域名与 dynv6 HTTP Token。';
     notice.classList.remove('hidden');
+  } else if (r.options && r.options.expose_ipv6) {
+    notice.textContent = '已开启公网 IPv6 访问：8092 以明文 HTTP 监听 IPv6 所有网卡，请确保有防火墙或 HTTPS 反向代理保护；不需要时请到「设置 → 网络访问」关闭。';
+    notice.classList.remove('hidden');
   } else if (r.options && r.options.ca === 'letsencrypt_test') {
     notice.textContent = '当前使用 Let\'s Encrypt 测试环境：证书不被客户端信任，默认只导出不分发；调试完成后请切回正式环境。';
     notice.classList.remove('hidden');
@@ -477,6 +491,8 @@ async function refreshAll() {
     notice.classList.add('hidden');
   }
   envName = r.env || '';
+  const exposeBox = document.getElementById('expose-box');
+  if (exposeBox) exposeBox.classList.toggle('hidden', envName !== 'fnOS');
   const ENV = { fnOS: '飞牛 fnOS', windows: 'Windows', docker: 'Docker', generic: '通用 Linux' };
   document.getElementById('env-pill').textContent = ENV[envName] || envName || '未知环境';
   document.getElementById('s-config').textContent = r.configured ? '已配置' : '待配置';
@@ -696,6 +712,8 @@ if (tgToggle) tgToggle.addEventListener('change', () => {
   el.textContent = tgToggle.checked ? '已启用' : '未启用';
   el.className = 'pill' + (tgToggle.checked ? ' ok' : '');
 });
+const exposeToggle = document.querySelector('input[data-k="expose_ipv6"]');
+if (exposeToggle) exposeToggle.addEventListener('change', updateExposeWarning);
 document.getElementById('targets').addEventListener('input', e => {
   const el = e.target;
   if (el.dataset.ti === undefined) return;

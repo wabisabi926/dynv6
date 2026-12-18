@@ -62,8 +62,11 @@ type Config struct {
 	AutoRenew       bool   `json:"auto_renew"`
 	AutoIssue       bool   `json:"auto_issue"`
 	// AllowTestDeploy 允许把 Let's Encrypt 测试证书分发到目标；默认关闭，避免覆盖生产服务证书
-	AllowTestDeploy bool     `json:"allow_test_deploy"`
-	Targets         []Target `json:"targets"`
+	AllowTestDeploy bool `json:"allow_test_deploy"`
+	// ExposeIPv6 允许外部通过 IPv6 访问 8092 端口（仅飞牛模式生效）：默认关闭，只监听 IPv4，
+	// 不监听 IPv6（含公网 IPv6）；开启后额外监听 IPv6 所有网卡（明文 HTTP），需用户显式确认。
+	ExposeIPv6 bool     `json:"expose_ipv6"`
+	Targets    []Target `json:"targets"`
 }
 
 type Paths struct {
@@ -82,6 +85,10 @@ type Paths struct {
 	// Listen 非空时以 TCP 服务模式监听该地址（Docker / 反向代理），不启用本地令牌，
 	// 除健康检查与登录相关接口外都必须先登录管理员账号。
 	Listen string
+	// FnOS 表示飞牛环境（TRIM_APPDEST 非空）；FnOSPort 为飞牛 service_port（默认 8092）。
+	// 飞牛默认只监听 IPv4（0.0.0.0:FnOSPort，不监听 IPv6），仅当配置 expose_ipv6=true 时才额外监听 IPv6。
+	FnOS     bool
+	FnOSPort string
 }
 
 // 内置探测源固定写在代码里，不接受用户自定义 URL，彻底消除 SSRF 面。
