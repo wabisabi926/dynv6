@@ -228,6 +228,7 @@ func TestCheckCSRFAllowsWebViewOrigin(t *testing.T) {
 		{"省略 Origin", "", "", "dynv6", true},
 		{"同源页面", "http://127.0.0.1:8092", "same-origin", "dynv6", true},
 		{"网关改写 Host", "https://fnos.example.com", "same-origin", "dynv6", true},
+		{"网关改写 Host 且无 Sec-Fetch-Site（非网关模式）", "https://fnos.example.com", "", "dynv6", false},
 		{"跨站请求", "https://evil.example.com", "cross-site", "dynv6", false},
 		{"缺少自定义头", "null", "", "", false},
 	}

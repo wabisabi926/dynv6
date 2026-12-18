@@ -5,8 +5,9 @@
       "icon": "images/ICON_{0}.PNG",
       "type": "url",
       "protocol": "",
-      "port": "8092",
-      "url": "/",
+      "gatewayPrefix": "/app/dynv6",
+      "gatewaySocket": "dynv6.sock",
+      "url": "/app/dynv6",
       "control": {
         "fullUrlPerm": "hidden",
         "pathPerm": "hidden",

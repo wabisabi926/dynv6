@@ -333,12 +333,19 @@ func (a *App) revokeAdminSession(r *http.Request) {
 	a.authMu.Unlock()
 }
 
+func (a *App) cookiePath() string {
+	if a.paths.Gateway && a.paths.GatewayPrefix != "" {
+		return a.paths.GatewayPrefix
+	}
+	return "/"
+}
+
 func (a *App) setAdminCookie(w http.ResponseWriter, r *http.Request, token string) {
 	secure := r.TLS != nil || strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https")
 	http.SetCookie(w, &http.Cookie{
 		Name:     adminCookieName,
 		Value:    token,
-		Path:     "/",
+		Path:     a.cookiePath(),
 		HttpOnly: true,
 		Secure:   secure,
 		SameSite: http.SameSiteLaxMode,
@@ -351,7 +358,7 @@ func (a *App) clearAdminCookie(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     adminCookieName,
 		Value:    "",
-		Path:     "/",
+		Path:     a.cookiePath(),
 		HttpOnly: true,
 		Secure:   secure,
 		SameSite: http.SameSiteLaxMode,
@@ -367,8 +374,9 @@ func (a *App) gatewayUser(r *http.Request) string {
 // authStatus 只依据本地管理员会话判断认证状态；网关头仅用于展示用户名，
 // 不再作为身份凭据，避免伪造 X-Trim-* 绕过登录（H-01）。
 func (a *App) authStatus(r *http.Request) authStatusInfo {
-	// Unix Socket 模式由 SO_PEERCRED 限定连接进程，无需浏览器登录
-	if a.paths.Listen == "" && a.paths.DevPort == "" && a.paths.Socket != "" {
+	// 本机 Unix Socket 模式由 SO_PEERCRED 限定连接进程，无需浏览器登录；
+	// 统一网关模式例外：网关是共享代理进程，必须走本地管理员会话。
+	if a.paths.Listen == "" && a.paths.DevPort == "" && a.paths.Socket != "" && !a.paths.Gateway {
 		return authStatusInfo{Authenticated: true, Admin: true, Username: "local"}
 	}
 	if username, ok := a.adminSession(r); ok {
@@ -395,7 +403,8 @@ func remoteIP(r *http.Request) string {
 func loginKeys(r *http.Request, username string) []string {
 	keys := []string{"user:" + strings.ToLower(strings.TrimSpace(username))}
 	if ip := remoteIP(r); ip != "" {
-		if parsed := net.ParseIP(ip); parsed == nil || !parsed.IsLoopback() {
+		// 统一网关 / 反向代理的请求 RemoteAddr 不是 IP（Unix Socket）或是回环，不按来源 IP 限流
+		if parsed := net.ParseIP(ip); parsed != nil && !parsed.IsLoopback() {
 			keys = append(keys, "ip:"+ip)
 		}
 	}
