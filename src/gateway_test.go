@@ -131,6 +131,22 @@ func TestGatewayModeRequiresAdminSession(t *testing.T) {
 		t.Fatalf("网关模式未初始化应提示 setup，且不能自动登录: %+v", st)
 	}
 
+	// 网关改写 Host、Origin 保留原始域名且不透传 Sec-Fetch-Site 时，带自定义头的 fetch 应放行
+	gw := &App{paths: Paths{Gateway: true, GatewayPrefix: "/app/dynv6"}}
+	req = httptest.NewRequest(http.MethodPost, "http://127.0.0.1:18080/app/dynv6/api/auth/login", nil)
+	req.Header.Set("Origin", "https://nas.example.com")
+	req.Header.Set("X-Requested-With", "dynv6")
+	if !gw.checkCSRF(req) {
+		t.Fatal("统一网关改写 Host 后带自定义头的同源请求应通过 CSRF 校验")
+	}
+	req = httptest.NewRequest(http.MethodPost, "http://127.0.0.1:18080/app/dynv6/api/auth/login", nil)
+	req.Header.Set("Origin", "https://evil.example.com")
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	req.Header.Set("X-Requested-With", "dynv6")
+	if gw.checkCSRF(req) {
+		t.Fatal("明确跨站请求应被 CSRF 拒绝")
+	}
+
 	// 经网关首次初始化：免令牌，成功并设置前缀作用域 Cookie
 	req = httptest.NewRequest(http.MethodPost, "http://nas.local/app/dynv6/api/setup/admin", strings.NewReader(`{"username":"admin","password":"secret123"}`))
 	req.Header.Set("Content-Type", "application/json")

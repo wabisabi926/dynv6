@@ -375,16 +375,30 @@ func (a *App) localRequestAllowed(w http.ResponseWriter, r *http.Request) bool {
 // checkCSRF 拦截跨站 POST；前端 fetch 会带 X-Requested-With，命令行可用 Bearer。
 // 飞牛 App 内置 WebView 与 file:// 页面会发送 Origin: null 或省略 Origin，此时无法做同源比对，
 // 仅依赖自定义头：跨站表单无法设置该头，跨站 fetch 会被浏览器的 CORS 预检拦截。
+// 飞牛统一网关会把 Host 改写为回环地址、可能保留浏览器原始 Origin 或不透传 Sec-Fetch-Site，
+// 因此同源信号缺失时允许以自定义头（X-Requested-With / Bearer）作为兜底。
 func (a *App) checkCSRF(r *http.Request) bool {
+	ok := a.csrfAllowed(r)
+	if !ok {
+		a.log("CSRF 校验失败 %s %s: origin=%q host=%q forwarded-host=%q sec-fetch-site=%q x-requested-with=%q",
+			r.Method, r.URL.Path, r.Header.Get("Origin"), r.Host, r.Header.Get("X-Forwarded-Host"),
+			r.Header.Get("Sec-Fetch-Site"), r.Header.Get("X-Requested-With"))
+	}
+	return ok
+}
+
+func (a *App) csrfAllowed(r *http.Request) bool {
 	if r.Method != http.MethodPost {
 		return true
 	}
-	if r.Header.Get("X-Requested-With") != "dynv6" && !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
-		return false
-	}
+	hasCustom := r.Header.Get("X-Requested-With") == "dynv6" || strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ")
 	origin := strings.TrimSpace(r.Header.Get("Origin"))
 	if origin == "" || strings.EqualFold(origin, "null") {
-		return true
+		return hasCustom
+	}
+	site := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")))
+	if site == "cross-site" {
+		return false
 	}
 	u, err := neturl.Parse(origin)
 	if err != nil || u.Host == "" {
@@ -396,8 +410,15 @@ func (a *App) checkCSRF(r *http.Request) bool {
 	}
 	// 飞牛网关可能改写 Host 且不传 X-Forwarded-Host，此时以浏览器的同源判定为准；
 	// 真正的跨站请求会带 Sec-Fetch-Site: cross-site。
-	site := r.Header.Get("Sec-Fetch-Site")
-	return site == "same-origin" || site == "none"
+	if site == "same-origin" || site == "none" {
+		return true
+	}
+	// 统一网关改写 Host 后同源信号可能缺失；仅网关模式允许以自定义头兜底
+	// （跨站表单无法设置自定义头，跨站 fetch 会被浏览器的 CORS 预检拦截）。
+	if a.paths.Gateway {
+		return hasCustom
+	}
+	return false
 }
 
 func existingDynv6(port string) bool {
